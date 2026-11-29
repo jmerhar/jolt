@@ -21,7 +21,7 @@ test = [
     "pytest>=9.1",
     "pytest-asyncio>=1.4",
     "pytest-cov>=7.1",
-    "ruff>=0.16",
+    "ruff>=0.17.6",
 ]
 
 [project.scripts]
