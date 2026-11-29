@@ -11,8 +11,12 @@ versions follow [Semantic Versioning](https://semver.org/).
   stays silent for `down_after_seconds` (90): off for `off_seconds` (10), then up to
   `boot_seconds` (90) for it to answer again. A cycle that works resets everything; one that
   doesn't is retried after growing waits, and the third failure in a row asks for a look.
-- The plug is switched back on whatever happens during a cycle, at start, and whenever it is found
-  off outside a cycle.
+- The plug is switched back on whatever happens during a cycle, including `docker stop`, at start,
+  and whenever it is found off outside a cycle.
+- A ping that cannot be sent at all (no ICMP permission, no route) never counts as silence; it
+  stops the heartbeat and makes the container unhealthy instead.
+- `jolt cycle`, run with `docker compose exec`, pauses the running watch on that device while it
+  works.
 - Tuya plugs, switched over the local network. Other kinds of plug are one adapter module each.
 - Every power cycle is announced through Apprise (ntfy, Telegram, email and more), and each device
   can call a push monitor (Uptime Kuma, healthchecks.io) while it is watched and its plug answers.

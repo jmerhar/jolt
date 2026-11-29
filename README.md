@@ -17,7 +17,8 @@ it back, and it can sit behind a smart plug that jolt supports (Tuya plugs today
 brands and run with the Smart Life or Tuya app).
 
 **It's not for you if** a power cycle is risky for the device (a NAS or anything that must shut
-down cleanly), or the device doesn't answer ping even when it works.
+down cleanly), the device doesn't answer ping even when it works, or jolt or the plug reaches the
+network through it (see [Keeping the device powered](#keeping-the-device-powered)).
 
 ## How it decides
 
@@ -41,12 +42,19 @@ Solar gateway stopped answering 1 min 32 s ago; power-cycled it, and it answered
 
 A watchdog that switches power off must never leave it off. jolt switches the plug back on:
 
-- whatever happens during a cycle, even if jolt is stopped in the middle of one;
-- when it starts, if the plug is off;
+- whatever happens during a cycle, including `docker stop` in the middle of one: jolt finishes
+  switching the plug on before it exits;
+- when it starts, if the plug is off, which covers jolt being killed outright during a cycle;
 - whenever it finds the plug off outside a cycle (it asks the plug every minute).
 
 Set the plug's own *power-on behaviour* to **on** in its app as well, so it comes back on after a
 power cut even while jolt isn't running.
+
+**The plug must stay reachable while the device is off.** Don't put a router, switch or access
+point that jolt or the plug connects through behind a plug jolt cycles: once it is off, jolt can't
+reach the plug to switch it back on, and a plug that only lost its connection keeps its power off.
+A modem in front of your router is fine, because cycling it cuts the internet, not your own
+network.
 
 ## Requirements
 
@@ -88,7 +96,7 @@ dry_run = true                 # only log for now
 
 [[devices]]
 name = "Modem"
-host = "192.168.1.1"           # the address jolt pings
+host = "192.168.100.1"         # the IPv4 address jolt pings
 
 [devices.plug]
 kind = "tuya"
@@ -112,6 +120,8 @@ services:
     volumes:
       - ./jolt.toml:/config/jolt.toml:ro
       - ./secrets:/run/secrets:ro
+    # Time to finish switching a plug back on when stopped mid-cycle.
+    stop_grace_period: 45s
 ```
 
 [`docker-compose.yml`](docker-compose.yml) is the same with a few hardening options, and works on
@@ -144,13 +154,17 @@ It starts with `watching Modem, dry run: logs cycles, never switches the plug`. 
 device that stays silent long enough gives `Modem stopped answering 1 min 30 s ago; dry run, so
 not power-cycling it`. After about a minute `docker ps` shows the container as healthy.
 
+`cycle` runs inside the running container (`exec`, not `run`), so the watch on that device waits
+while it works. It logs the cycle as it happens and sends the usual message; its exit status is 0
+when the device answered again.
+
 ### 5. Let it switch the plug
 
 Remove `dry_run` from `jolt.toml` (or set it to `false`) and run `docker compose up -d jolt`
 again. To see a power cycle straight away, while you're near the device:
 
 ```sh
-docker compose run --rm jolt cycle Modem
+docker compose exec jolt jolt cycle Modem
 ```
 
 ## Settings
@@ -170,8 +184,8 @@ configuration itself holds no credentials.
 | Setting | Default | What it does |
 |---|---|---|
 | `name` | required | The name in messages and the log. Each device needs its own. |
-| `host` | required | The address jolt pings. |
-| `heartbeat_url_file` | none | A file holding a push monitor's URL, called every minute while this device is watched and its plug answers. See [Knowing jolt is running](#knowing-jolt-is-running). |
+| `host` | required | The IPv4 address jolt pings. A name isn't accepted, so the watch doesn't depend on DNS. |
+| `heartbeat_url_file` | none | A file holding a push monitor's URL, called every minute while this device is watched, can be pinged, and its plug answers. See [Knowing jolt is running](#knowing-jolt-is-running). |
 | `dry_run` | the file's | Overrides the file's `dry_run` for this device. |
 | `[devices.plug]` | required | The plug: `kind` and that kind's settings (see [Plugs](#plugs)). |
 | `[devices.timings]` | none | Timings that differ from `[defaults]`. |
@@ -180,7 +194,7 @@ configuration itself holds no credentials.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `check_seconds` | `5` | How often each device is pinged. |
+| `check_seconds` | `5` | How often each device is pinged; at most `60`. |
 | `down_after_seconds` | `90` | How long a device must stay silent before its plug is cycled. Shorter catches a hang sooner; longer leaves more short drops alone. |
 | `off_seconds` | `10` | How long the plug stays off. Some devices need longer to lose power fully. |
 | `boot_seconds` | `90` | How long the device may take to answer again. A modem that syncs slowly may need a few minutes. |
@@ -188,7 +202,7 @@ configuration itself holds no credentials.
 | `ping_timeout_seconds` | `2` | How long one ping waits for its answer. |
 | `boot_check_seconds` | `2` | How often the device is pinged while it boots. |
 | `plug_check_seconds` | `60` | How often jolt asks the plug whether it is on. |
-| `plug_down_after_seconds` | `180` | How long the plug may be unreachable before the device's heartbeat stops. |
+| `plug_down_after_seconds` | `180` | How long the plug may be unreachable before the device's heartbeat stops; at least `plug_check_seconds`. |
 
 The container takes two environment variables: `TZ`, your time zone for the log, and `LOG_LEVEL`
 (`INFO`; `DEBUG` for more detail).
@@ -207,8 +221,8 @@ Smart Life or Tuya app. jolt talks to them on your local network with
 |---|---|---|
 | `device_id` | required | The plug's device id. |
 | `address` | required | Its fixed address on your network. |
-| `local_key_file` | required | A file holding its local key, on one line. |
-| `version` | `3.3` | The protocol version it speaks: `3.1`, `3.3`, `3.4` or `3.5`. Newer plugs mostly speak 3.4 or 3.5. |
+| `local_key_file` | required | A file holding its local key (16 characters), on one line. |
+| `version` | `3.3` | The protocol version it speaks: `3.1`, `3.2`, `3.3`, `3.4` or `3.5`. Newer plugs mostly speak 3.4 or 3.5. |
 
 The device id and local key come from Tuya's cloud. tinytuya's
 [setup wizard](https://github.com/jasonacox/tinytuya#setup-wizard---getting-local-keys) fetches
@@ -244,16 +258,19 @@ adapters for other local-network plugs (Shelly, Kasa, Tasmota, …) are welcome.
 - **Messages.** Each power cycle, a plug found off, and a device answering again after failed
   cycles are announced to `notify_urls_file`'s URLs, titled `jolt: <device>`.
 - **A push monitor per device.** With `heartbeat_url_file`, jolt calls the URL every minute while
-  it watches that device and its plug answers. Give the monitor a few minutes before it alerts.
-  It then tells you when jolt stops, or when it can no longer reach the plug and so can't help.
-  A device that is down does not stop the heartbeat; jolt's messages cover that.
-- **The container's health.** `docker ps` shows jolt healthy while every device's watch is running.
+  it watches that device, can ping it, and its plug answers. Give the monitor a few minutes before
+  it alerts. It then tells you when jolt stops, when it can't send pings at all, or when it can no
+  longer reach the plug, so can't help. A device that is down does not stop the heartbeat; jolt's
+  messages cover that.
+- **The container's health.** `docker ps` shows jolt healthy while every device's watch is running
+  and can send its pings; one that can't for 5 minutes makes it unhealthy.
 
 ## Day to day
 
 - **To leave a device alone for a while** (you're working on it), set `dry_run = true` in its
-  `[[devices]]` table and run `docker compose up -d jolt`, or stop the container.
-- **To power-cycle by hand:** `docker compose run --rm jolt cycle <name>`.
+  `[[devices]]` table and run `docker compose up -d jolt`, or stop the container. Its plug stays
+  on either way.
+- **To power-cycle by hand:** `docker compose exec jolt jolt cycle <name>`.
 - **To see where things stand:** `docker compose run --rm jolt status`.
 
 ## Updating and removing
@@ -271,6 +288,10 @@ adapters for other local-network plugs (Shelly, Kasa, Tasmota, …) are welcome.
 | `jolt: /config/jolt.toml: …` | A mistake in `jolt.toml`; the rest of the line says where. |
 | `plug unreachable`, or `tuya plug status: {'Error': 'Network Error' …}` | jolt can't reach the plug: check its `address`, and that the machine jolt runs on can reach it. |
 | `tuya plug status: {'Error': 'Check device key or version' …}` | The local key or `version` is wrong. Fetch the key again, or try another version. |
+| `cannot ping it: cannot open an ICMP socket: …` | The container may not send pings. See [Networking](#networking). Pings that can't be sent never count as silence; the container turns unhealthy instead. |
+| `cannot ping it: cannot ping 192.168.…: Network is unreachable` | The machine jolt runs on has lost its own network, or has no route to the device. Not counted as silence either. |
+| `cannot write /tmp/jolt-alive` | The container's `/tmp` isn't writable, so the health check fails while the watches carry on. Keep the `tmpfs: [/tmp]` line with `read_only: true`. |
+| `… a Tuya local key has 16 characters` | The key file holds something else: an id, a key with quotes, or a key cut short. |
 | `not answering` while the device works | Pings from jolt don't reach the device: a firewall, or a device that doesn't answer ping. See [Networking](#networking). |
 | `… dry run, so not power-cycling it` | Not an error: `dry_run` is on. |
 | `… the message was not delivered` | The notification service refused the message or can't be reached. Check `notify_urls_file`. |
@@ -303,6 +324,7 @@ open an issue from the [setup report form](https://github.com/jmerhar/jolt/issue
 
 - It judges a device only by ping. A device that answers ping while its service has hung isn't
   noticed.
+- IPv4 addresses only.
 - Tuya plugs only, so far; other kinds need an adapter (see above).
 - A plug's local key changes when it is paired again, and has to be updated in its file.
 

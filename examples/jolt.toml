@@ -23,7 +23,7 @@ boot_seconds = 90          # how long the device may take to answer again
 name = "Solar gateway"
 host = "192.168.1.50"
 # Optional: a push monitor (Uptime Kuma, healthchecks.io) called every minute while this device is
-# watched and its plug answers.
+# watched, can be pinged, and its plug answers.
 heartbeat_url_file = "/run/secrets/solar_gateway_heartbeat_url"
 
 [devices.plug]
@@ -33,10 +33,11 @@ address = "192.168.1.51"
 local_key_file = "/run/secrets/solar_gateway_plug_key"
 version = 3.5
 
-# Another device, with timings of its own.
+# Another device, with timings of its own: a modem in front of the router. Never a router, switch
+# or access point that jolt or a plug connects through, which would cut jolt off from the plug.
 [[devices]]
 name = "Modem"
-host = "192.168.1.1"
+host = "192.168.100.1"
 
 [devices.plug]
 kind = "tuya"

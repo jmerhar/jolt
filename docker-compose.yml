@@ -20,3 +20,6 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 128m
+    # Time to finish switching a plug back on when stopped mid-cycle: up to three attempts of
+    # about ten seconds each.
+    stop_grace_period: 45s
