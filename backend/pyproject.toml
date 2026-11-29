@@ -9,7 +9,7 @@ description = "Power-cycles a device through a smart plug when it stops answerin
 requires-python = ">=3.14"
 license = "GPL-3.0-or-later"
 dependencies = [
-    "jigkit[heartbeat,notify]==0.21.0",
+    "jigkit[heartbeat,notify]==0.22.0",
     "httpx2>=2.16",
     "pydantic>=2.13",
     # The Tuya adapter's local protocol. Pinned: a release can change how it talks to plugs.
