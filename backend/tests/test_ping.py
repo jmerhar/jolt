@@ -12,6 +12,7 @@ class FakeSocket:
     opening it fail, as where ``net.ipv4.ping_group_range`` leaves the process out."""
 
     answers: list[bytes] = []
+    source = "192.0.2.10"
     refused = False
     sent: list[tuple[bytes, tuple]] = []
 
@@ -34,12 +35,13 @@ class FakeSocket:
     def recvfrom(self, size):
         if not FakeSocket.answers:
             raise TimeoutError("timed out")
-        return FakeSocket.answers.pop(0), ("192.0.2.10", 0)
+        return FakeSocket.answers.pop(0), (FakeSocket.source, 0)
 
 
 @pytest.fixture
 def icmp(monkeypatch):
     FakeSocket.answers, FakeSocket.refused, FakeSocket.sent = [], False, []
+    FakeSocket.source = "192.0.2.10"
     monkeypatch.setattr(ping.socket, "socket", FakeSocket)
     return FakeSocket
 
@@ -72,9 +74,25 @@ def test_no_answer_is_false(icmp):
     assert ping.ping("192.0.2.10", 0.1) is False
 
 
-def test_a_socket_that_may_not_be_opened_is_no_answer(icmp):
+def test_a_socket_that_may_not_be_opened_is_an_error_not_silence(icmp):
     icmp.refused = True
-    assert ping.ping("192.0.2.10", 1) is False
+    with pytest.raises(ping.PingError, match="cannot open an ICMP socket: Permission denied"):
+        ping.ping("192.0.2.10", 1)
+
+
+def test_an_unreachable_network_is_an_error_not_silence(icmp, monkeypatch):
+    def refuse(self, data, address):
+        raise OSError(101, "Network is unreachable")
+
+    monkeypatch.setattr(FakeSocket, "sendto", refuse)
+    with pytest.raises(ping.PingError, match="cannot ping 192.0.2.10: Network is unreachable"):
+        ping.ping("192.0.2.10", 1)
+
+
+def test_a_reply_from_another_address_is_not_the_device_s(icmp):
+    icmp.answers = [b"\x00\x00reply"]
+    icmp.source = "192.0.2.99"
+    assert ping.ping("192.0.2.10", 0.1) is False
 
 
 async def test_answers_pings_off_the_event_loop(monkeypatch):

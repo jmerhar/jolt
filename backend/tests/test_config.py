@@ -67,7 +67,26 @@ def test_a_device_without_its_own_dry_run_follows_the_file(tmp_path):
     [
         ("devices = []", "devices: List should have at least 1 item"),
         (DEVICE + DEVICE, "device names must differ: Router"),
-        (DEVICE.replace('kind = "tuya"', 'kind = "x10"'), "unknown plug kind 'x10' (known: tuya)"),
+        (
+            DEVICE.replace('kind = "tuya"', 'kind = "x10"'),
+            "device 'Router': unknown plug kind 'x10' (known: tuya)",
+        ),
+        (DEVICE.replace('"192.0.2.10"', '"router.lan"'), "'router.lan' is not an IPv4 address"),
+        (DEVICE.replace('"192.0.2.10"', '"2001:db8::1"'), "is not an IPv4 address"),
+        (DEVICE + "[devices.timings]\ncheck_seconds = 120\n", "device 'Router': check_seconds"),
+        (DEVICE + "[devices.timings]\noff_seconds = 0\n", "off_seconds: Input should be greater"),
+        (
+            DEVICE + "[devices.timings]\ndown_after_seconds = -1\n",
+            "down_after_seconds: Input should be greater",
+        ),
+        (
+            DEVICE + "[devices.timings]\nplug_check_seconds = 600\n",
+            "plug_down_after_seconds must be at least plug_check_seconds",
+        ),
+        (
+            DEVICE.replace('device_id = "abc"\n', ""),
+            "device 'Router': device_id: Field required",
+        ),
         (DEVICE.replace('kind = "tuya"\n', ""), "needs a kind"),
         (
             DEVICE.replace('device_id = "abc"', 'device_id = "abc"\ncolour = "red"'),

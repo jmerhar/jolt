@@ -30,7 +30,7 @@ class Sender:
 def config(tmp_path, monkeypatch):
     monkeypatch.setattr(tinytuya, "OutletDevice", FakeDevice)
     for name, value in (
-        ("key", "k"),
+        ("key", "0123456789abcdef"),
         ("urls", "# alerts\nntfy://ntfy.example/topic\n\n tgram://bot/chat \n"),
         ("beat", "https://monitor.example/api/push/x"),
     ):
@@ -119,33 +119,77 @@ async def test_without_notify_urls_messages_are_only_logged(config, caplog):
     assert sender.sent == [] and "Router: hello" in caplog.text
 
 
-async def test_the_alive_file_is_touched_only_while_every_watch_is_running(
-    config, tmp_path, monkeypatch
+async def test_the_alive_file_is_touched_only_while_every_watch_is_working(
+    config, tmp_path, monkeypatch, caplog
 ):
     async with httpx2.AsyncClient() as client:
         built = app.build(config, client, sender=Sender(), alive_file=tmp_path / "alive")
-    now = [1000.0]
-    built.clock = lambda: now[0]
     for dog in built.watchdogs:
+        dog.clock = lambda: 1000.0
         dog.alive_at = 990.0
     assert built.all_alive()
     built.watchdogs[1].alive_at = 1000.0 - app.STUCK_AFTER
     assert not built.all_alive()
+    built.watchdogs[1].alive_at = 999.0
+    # A watch that cannot ping its device is not working either, once that has lasted.
+    built.watchdogs[0].blind_since = 1000.0 - app.STUCK_AFTER
+    assert not built.all_alive()
+    built.watchdogs[0].blind_since = 999.0
+    assert built.all_alive()
+    built.watchdogs[1].alive_at = 1000.0 - app.STUCK_AFTER
 
-    sleeps = []
+    rounds = []
 
     async def sleep(seconds):
-        sleeps.append(seconds)
-        raise SystemExit
+        rounds.append(seconds)
+        if len(rounds) == 1:
+            built.watchdogs[1].alive_at = 999.0
+        elif len(rounds) == 2:
+            built.alive_file = tmp_path / "missing" / "alive"
+        elif len(rounds) == 4:
+            raise SystemExit
 
     monkeypatch.setattr(app.asyncio, "sleep", sleep)
     with pytest.raises(SystemExit):
         await built.keep_alive()
-    assert not (tmp_path / "alive").exists() and sleeps == [app.ALIVE_EVERY]
-    built.watchdogs[1].alive_at = 999.0
-    with pytest.raises(SystemExit):
-        await built.keep_alive()
-    assert (tmp_path / "alive").exists()
+    # Not touched while a watch was stuck, then touched; an unwritable file is logged once.
+    assert (tmp_path / "alive").exists() and rounds == [app.ALIVE_EVERY] * 4
+    assert caplog.text.count("cannot write") == 1
+
+
+async def test_a_failing_notification_service_is_logged_not_raised(config, caplog):
+    class Broken:
+        async def send(self, urls, title, body):
+            raise RuntimeError("apprise blew up")
+
+    async with httpx2.AsyncClient() as client:
+        router = app.build(config, client, sender=Broken()).watchdogs[0]
+    await router.notify("hello")
+    assert "Router: the message was not delivered: apprise blew up" in caplog.text
+
+
+async def test_a_ping_that_cannot_be_sent_is_reported_as_such(config, monkeypatch):
+    from jolt.ping import PingError
+    from jolt.watchdog import ProbeError
+
+    async def answers(host, timeout):
+        raise PingError("cannot open an ICMP socket: Permission denied")
+
+    monkeypatch.setattr(app, "answers", answers)
+    async with httpx2.AsyncClient() as client:
+        router = app.build(config, client, sender=Sender()).watchdogs[0]
+    with pytest.raises(ProbeError, match="Permission denied"):
+        await router.probe()
+
+
+async def test_each_device_gets_a_cycle_lock_beside_the_alive_file(config, tmp_path):
+    async with httpx2.AsyncClient() as client:
+        built = app.build(config, client, sender=Sender(), lock_dir=tmp_path)
+    assert [d.lock.path for d in built.watchdogs] == [
+        tmp_path / "jolt-cycling-Router",
+        tmp_path / "jolt-cycling-Modem",
+    ]
+    assert app.lock_name("Solar gateway/2") == "jolt-cycling-Solar-gateway-2"
 
 
 def test_alive_reads_the_file_s_age(tmp_path):

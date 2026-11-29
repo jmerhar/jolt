@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
 import tinytuya
+from pydantic import ValidationError
 
+from jolt.config import ConfigError
 from jolt.plugs import ADAPTERS, tuya
 
 
@@ -31,7 +34,7 @@ class FakeDevice:
 
 async def test_reads_and_switches_data_point_1(monkeypatch, tmp_path):
     monkeypatch.setattr(tinytuya, "OutletDevice", FakeDevice)
-    (tmp_path / "key").write_text("local-key\n")
+    (tmp_path / "key").write_text("0123456789abcdef\n")
     adapter = ADAPTERS["tuya"]
     params = adapter.params.model_validate(
         {
@@ -43,7 +46,9 @@ async def test_reads_and_switches_data_point_1(monkeypatch, tmp_path):
     )
     plug = adapter.build(params)
     device = plug._device
-    assert device.args == ("dev", "192.0.2.20", "local-key") and device.kwargs == {"version": 3.5}
+    assert device.args == ("dev", "192.0.2.20", "0123456789abcdef") and device.kwargs == {
+        "version": 3.5
+    }
     assert device.settings == {"timeout": tuya.SOCKET_TIMEOUT, "retries": tuya.SOCKET_RETRIES}
     assert await plug.state() is True and await plug.switch(True) and await plug.switch(False)
     device.answers["status"] = {"dps": {"1": False}}
@@ -52,7 +57,7 @@ async def test_reads_and_switches_data_point_1(monkeypatch, tmp_path):
 
 async def test_an_unreachable_or_refusing_plug(monkeypatch, tmp_path, caplog):
     monkeypatch.setattr(tinytuya, "OutletDevice", FakeDevice)
-    (tmp_path / "key").write_text("k")
+    (tmp_path / "key").write_text("0123456789abcdef")
     plug = tuya.build(tuya.TuyaParams(device_id="d", address="a", local_key_file=tmp_path / "key"))
     plug._device.answers = {
         "status": {"Error": "Network Error"},
@@ -64,3 +69,15 @@ async def test_an_unreachable_or_refusing_plug(monkeypatch, tmp_path, caplog):
     plug._device.answers["status"] = "garbled"
     assert await plug.state() is None
     assert "tuya plug status" in caplog.text
+
+
+def test_a_local_key_of_the_wrong_length_is_refused(tmp_path):
+    (tmp_path / "key").write_text("short")
+    params = tuya.TuyaParams(device_id="d", address="a", local_key_file=tmp_path / "key")
+    with pytest.raises(ConfigError, match="a Tuya local key has 16 characters"):
+        tuya.build(params)
+
+
+def test_only_real_protocol_versions_are_accepted(tmp_path):
+    with pytest.raises(ValidationError):
+        tuya.TuyaParams(device_id="d", address="a", local_key_file=tmp_path / "k", version=9.9)

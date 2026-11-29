@@ -21,16 +21,18 @@ from jigkit.heartbeat import Heartbeat
 from jigkit.notify import AppriseSender, Sender
 
 from jolt.config import Config, DeviceConfig, plug_params, read_secret
-from jolt.ping import answers
+from jolt.ping import PingError, answers
 from jolt.plugs import ADAPTERS, Plug
-from jolt.watchdog import Watchdog
+from jolt.watchdog import CycleLock, ProbeError, Watchdog
 
 logger = logging.getLogger(__name__)
 
 #: Seconds between heartbeat calls at most.
 HEARTBEAT_SECONDS = 60.0
-#: Seconds between touches of the alive file, and how long a watch may go without finishing a
-#: round before it counts as stuck. A power cycle holds a round for about two minutes.
+#: Seconds between touches of the alive file, and how long a watch may go without showing it is
+#: working, or without being able to ping its device, before it counts as unhealthy. A power
+#: cycle shows it is working while the device boots, so only switching the plug holds it longer
+#: than a round.
 ALIVE_EVERY = 15.0
 STUCK_AFTER = 300.0
 
@@ -58,7 +60,16 @@ def messenger(name: str, urls: list[str], sender: Sender) -> Callable[[str], Awa
 
     async def send(body: str) -> None:
         logger.info("%s: %s", name, body)
-        if urls and not await sender.send(urls, f"jolt: {name}", body):
+        if not urls:
+            return
+        try:
+            delivered = await sender.send(urls, f"jolt: {name}", body)
+        except Exception as error:
+            logger.warning(
+                "%s: the message was not delivered: %s", name, str(error) or type(error).__name__
+            )
+            return
+        if not delivered:
             logger.warning("%s: the message was not delivered", name)
 
     return send
@@ -71,18 +82,26 @@ class App:
     watchdogs: list[Watchdog]
     heartbeats: list[Heartbeat] = field(default_factory=list)
     alive_file: Path | None = None
-    clock: Callable[[], float] = time.monotonic
 
     def all_alive(self) -> bool:
-        """Whether every watch has finished a round recently."""
-        now = self.clock()
-        return all(now - dog.alive_at < STUCK_AFTER for dog in self.watchdogs)
+        """Whether every watch is working."""
+        return all(dog.healthy(STUCK_AFTER) for dog in self.watchdogs)
 
     async def keep_alive(self) -> None:
-        """Touch the alive file while every watch is running."""
+        """Touch the alive file while every watch is working. A file that cannot be written is
+        logged once; the watches carry on, and the health check reports it."""
+        failing = False
         while True:
             if self.alive_file is not None and self.all_alive():
-                self.alive_file.touch()
+                try:
+                    self.alive_file.touch()
+                    failing = False
+                except OSError as error:
+                    if not failing:
+                        logger.error(
+                            "cannot write %s: %s", self.alive_file, error.strerror or error
+                        )
+                    failing = True
             await asyncio.sleep(ALIVE_EVERY)
 
     async def run(self) -> None:
@@ -101,6 +120,7 @@ def build(
     *,
     sender: Sender | None = None,
     alive_file: Path | None = None,
+    lock_dir: Path | None = None,
 ) -> App:
     """The app the configuration describes, with each device's plug built and secrets read."""
     sender = sender or AppriseSender()
@@ -118,7 +138,10 @@ def build(
         host = device.host
 
         async def probe(host: str = host, timeout: float = timings.ping_timeout_seconds) -> bool:
-            return await answers(host, timeout)
+            try:
+                return await answers(host, timeout)
+            except PingError as error:
+                raise ProbeError(str(error)) from error
 
         watchdogs.append(
             Watchdog(
@@ -129,9 +152,16 @@ def build(
                 messenger(device.name, urls, sender),
                 beat=beat,
                 dry_run=config.dry_run_for(device),
+                lock=CycleLock(lock_dir / lock_name(device.name)) if lock_dir is not None else None,
             )
         )
     return App(watchdogs, heartbeats, alive_file)
+
+
+def lock_name(device: str) -> str:
+    """The cycle lock's file name for a device: its name with anything but letters, digits, dots
+    and dashes turned into dashes."""
+    return "jolt-cycling-" + "".join(c if c.isalnum() or c in ".-" else "-" for c in device)
 
 
 def alive(path: Path, max_age: float = 4 * ALIVE_EVERY) -> bool:

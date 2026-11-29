@@ -7,6 +7,7 @@ examples/jolt.toml for every setting.
 
 from __future__ import annotations
 
+import ipaddress
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -35,13 +36,13 @@ class Timings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     #: How often the device is pinged.
-    check_seconds: float = Field(5, gt=0)
+    check_seconds: float = Field(5, gt=0, le=60)
     #: How long one ping waits for its answer.
     ping_timeout_seconds: float = Field(2, gt=0)
     #: How long the device must stay silent before its plug is cycled.
-    down_after_seconds: float = Field(90, ge=0)
+    down_after_seconds: float = Field(90, gt=0)
     #: How long the plug stays off.
-    off_seconds: float = Field(10, ge=0)
+    off_seconds: float = Field(10, gt=0)
     #: How long the device may take to answer again after power returns.
     boot_seconds: float = Field(90, gt=0)
     #: How often it is pinged while it boots.
@@ -60,6 +61,12 @@ class Timings(BaseModel):
             raise ValueError("every retry wait must be above zero")
         return value
 
+    @model_validator(mode="after")
+    def _plug_checked_often_enough(self) -> Timings:
+        if self.plug_down_after_seconds < self.plug_check_seconds:
+            raise ValueError("plug_down_after_seconds must be at least plug_check_seconds")
+        return self
+
 
 class DeviceConfig(BaseModel):
     """One ``[[devices]]`` table."""
@@ -68,8 +75,9 @@ class DeviceConfig(BaseModel):
 
     #: The name messages and the log use.
     name: str = Field(min_length=1)
-    #: The address that is pinged.
-    host: str = Field(min_length=1)
+    #: The IPv4 address that is pinged. A name would make the watch depend on DNS, which the
+    #: watched device itself may provide.
+    host: str
     #: The plug that powers it: ``kind`` and that kind's settings.
     plug: dict[str, Any]
     #: A file holding a push monitor's URL, called while this device is watched and its plug
@@ -79,6 +87,14 @@ class DeviceConfig(BaseModel):
     dry_run: bool | None = None
     #: Timings that differ from ``[defaults]``.
     timings: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("host")
+    @classmethod
+    def _ipv4(cls, value: str) -> str:
+        try:
+            return str(ipaddress.IPv4Address(value))
+        except ValueError as error:
+            raise ValueError(f"{value!r} is not an IPv4 address") from error
 
     @field_validator("plug")
     @classmethod
@@ -130,17 +146,20 @@ def load(path: Path) -> Config:
         raise ConfigError(f"{path} is not valid TOML: {error}") from error
     try:
         config = Config.model_validate(raw)
-        for device in config.devices:
-            config.timings(device)
-            kind = device.plug["kind"]
-            if kind not in ADAPTERS:
-                known = ", ".join(sorted(ADAPTERS))
-                raise ConfigError(
-                    f"device {device.name!r}: unknown plug kind {kind!r} (known: {known})"
-                )
-            ADAPTERS[kind].params.model_validate(plug_params(device))
     except ValidationError as error:
         raise ConfigError(f"{path}: {_describe(error)}") from error
+    for device in config.devices:
+        kind = device.plug["kind"]
+        if kind not in ADAPTERS:
+            known = ", ".join(sorted(ADAPTERS))
+            raise ConfigError(
+                f"{path}: device {device.name!r}: unknown plug kind {kind!r} (known: {known})"
+            )
+        try:
+            config.timings(device)
+            ADAPTERS[kind].params.model_validate(plug_params(device))
+        except ValidationError as error:
+            raise ConfigError(f"{path}: device {device.name!r}: {_describe(error)}") from error
     return config
 
 

@@ -105,3 +105,82 @@ def test_version(capsys):
     with pytest.raises(SystemExit):
         cli.main(["--version"])
     assert capsys.readouterr().out.startswith("jolt ")
+
+
+def test_a_dry_run_device_is_not_cycled_by_hand(stub, capsys):
+    path, built = stub
+    assert cli.main(["--config", str(path), "cycle", "Modem"]) == 1
+    assert "Modem is in a dry run, so its plug was not switched" in capsys.readouterr().err
+    assert built.watchdogs[1].cycled_for == []
+    built.watchdogs[1].dry_run = False
+    assert cli.main(["--config", str(path), "cycle", "Modem"]) == 1
+    assert built.watchdogs[1].cycled_for == ["Power cycle of Modem asked for by hand"]
+
+
+def test_status_says_when_a_device_cannot_be_pinged_or_the_plug_fails(stub, capsys):
+    from jolt.watchdog import ProbeError
+
+    path, built = stub
+
+    async def blind():
+        raise ProbeError("cannot open an ICMP socket: Permission denied")
+
+    async def broken():
+        raise OSError("socket closed")
+
+    built.watchdogs[0].probe = blind
+    built.watchdogs[0].plug.state = broken
+    assert cli.main(["--config", str(path), "status"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "Router: cannot ping it (cannot open an ICMP socket: Permission denied); plug unreachable"
+    )
+
+
+def test_an_unknown_log_level_falls_back_to_info(stub, monkeypatch, caplog):
+    path, _ = stub
+    monkeypatch.setenv("LOG_LEVEL", "chatty")
+    assert cli.main(["--config", str(path), "status"]) == 0
+    assert "unknown LOG_LEVEL 'CHATTY'; using INFO" in caplog.text
+
+
+def test_the_http_client_never_logs_request_urls(stub, monkeypatch):
+    import logging
+
+    path, _ = stub
+    monkeypatch.setenv("LOG_LEVEL", "DEBUG")
+    root = logging.getLogger()
+    monkeypatch.setattr(root, "level", logging.DEBUG)
+    cli.main(["--config", str(path), "status"])
+    for name in ("httpx2", "httpx", "httpcore"):
+        assert not logging.getLogger(name).isEnabledFor(logging.INFO)
+
+
+async def test_a_stop_signal_cancels_the_work_and_lets_it_finish():
+    import asyncio
+    import os
+    import signal
+
+    finished = []
+
+    async def work():
+        try:
+            await asyncio.sleep(3600)
+        finally:
+            finished.append("plug switched back on")
+        return 5
+
+    async def stop_soon():
+        await asyncio.sleep(0.01)
+        os.kill(os.getpid(), signal.SIGTERM)
+
+    asyncio.get_running_loop().call_soon(lambda: asyncio.ensure_future(stop_soon()))
+    assert await cli.until_stopped(work(), stopped=9) == 9
+    assert finished == ["plug switched back on"]
+
+    async def quick():
+        return 3
+
+    assert await cli.until_stopped(quick(), stopped=9) == 3
+    # The handlers are removed again afterwards.
+    loop = asyncio.get_running_loop()
+    assert not loop.remove_signal_handler(signal.SIGTERM)

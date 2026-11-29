@@ -10,14 +10,16 @@ from __future__ import annotations
 import asyncio
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from jolt.config import read_secret
+from jolt.config import ConfigError, read_secret
 
 logger = logging.getLogger(__name__)
 
+#: The length of every Tuya local key.
+LOCAL_KEY_LENGTH = 16
 #: Seconds tinytuya waits for the plug, and attempts it makes.
 SOCKET_TIMEOUT = 5
 SOCKET_RETRIES = 2
@@ -34,8 +36,8 @@ class TuyaParams(BaseModel):
     address: str = Field(min_length=1)
     #: A file holding its local key.
     local_key_file: Path
-    #: The protocol version it speaks: 3.1, 3.3, 3.4 or 3.5.
-    version: float = 3.3
+    #: The protocol version it speaks.
+    version: Literal[3.1, 3.2, 3.3, 3.4, 3.5] = 3.3
 
 
 class TuyaPlug:
@@ -65,9 +67,12 @@ def build(params: TuyaParams) -> TuyaPlug:
     """A Tuya plug from its settings, with its local key read now."""
     import tinytuya
 
-    device = tinytuya.OutletDevice(
-        params.device_id, params.address, read_secret(params.local_key_file), version=params.version
-    )
+    key = read_secret(params.local_key_file)
+    if len(key) != LOCAL_KEY_LENGTH:
+        raise ConfigError(
+            f"{params.local_key_file}: a Tuya local key has {LOCAL_KEY_LENGTH} characters"
+        )
+    device = tinytuya.OutletDevice(params.device_id, params.address, key, version=params.version)
     device.set_socketTimeout(SOCKET_TIMEOUT)
     device.set_socketRetryLimit(SOCKET_RETRIES)
     return TuyaPlug(device)
