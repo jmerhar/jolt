@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest something jolt could do that it doesn't do yet, such as another kind of plug.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the situation first; a proposed setting or behaviour is welcome, but optional.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The situation, and what goes wrong or is missing today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What would you like instead? (optional)
+      description: How jolt should behave, a setting that would cover it, or the plug you'd like supported (brand, model, how it is controlled locally).
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Workarounds or alternatives you've considered (optional)
+  - type: input
+    id: tool-version
+    attributes:
+      label: jolt version (optional)
+      placeholder: "0.1.0"

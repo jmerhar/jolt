@@ -1,0 +1,22 @@
+# jolt, as one service. This file stands alone: put jolt.toml and the secrets it names next to it,
+# and `docker compose up -d` is enough. See README.md.
+services:
+  jolt:
+    image: ghcr.io/jmerhar/jolt:0.1
+    container_name: jolt
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-UTC}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes:
+      # The devices to watch and their plugs.
+      - ./jolt.toml:/config/jolt.toml:ro
+      # The files jolt.toml names: plug keys, notification URLs, push monitor URLs.
+      - ./secrets:/run/secrets:ro
+    # Nothing in the image is written at run time apart from /tmp, where the health check's file
+    # lives. It needs no Linux capabilities.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m

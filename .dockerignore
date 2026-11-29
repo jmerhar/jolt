@@ -1,0 +1,7 @@
+# Only the backend's pyproject.toml and source are copied into the image. Everything else stays
+# out of the build context, which matters most for jolt.toml and secrets/: a deployment's devices
+# and keys have no place in the image.
+*
+!backend/pyproject.toml
+!backend/src/
+**/__pycache__

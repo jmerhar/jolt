@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jolt"
+version = "0.1.0.dev0"
+description = "Power-cycles a device through a smart plug when it stops answering ping"
+requires-python = ">=3.14"
+license = "GPL-3.0-or-later"
+dependencies = [
+    "jigkit[heartbeat,notify]==0.21.0",
+    "httpx2>=2.16",
+    "pydantic>=2.13",
+    # The Tuya adapter's local protocol. Pinned: a release can change how it talks to plugs.
+    "tinytuya==1.21.1",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=9.1",
+    "pytest-asyncio>=1.4",
+    "pytest-cov>=7.1",
+    "ruff>=0.16",
+]
+
+[project.scripts]
+jolt = "jolt.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/jmerhar/jolt"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jolt"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"
+testpaths = ["tests"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["jolt"]
+branch = true
+omit = ["*/tests/*", "*/__main__.py"]
+
+[tool.coverage.report]
+show_missing = true
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+    "^\\s*\\.\\.\\.$",
+]

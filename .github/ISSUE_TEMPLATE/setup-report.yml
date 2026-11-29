@@ -1,0 +1,36 @@
+name: Setup report
+description: Share how jolt works with your device and plug, including partial setups.
+labels: ["setup-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting your setup. Remove anything private (addresses, device ids, local keys, push URLs) before posting.
+  - type: textarea
+    id: works
+    attributes:
+      label: What works, and what doesn't
+      description: Whether the device came back after jolt's power cycles, and anything that didn't work.
+    validations:
+      required: true
+  - type: input
+    id: tool-version
+    attributes:
+      label: jolt version
+      description: The image tag you run, e.g. 0.1 or 0.1.0.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: The device being watched, the plug (brand, model, protocol version), where jolt runs (host, architecture, network mode), and any timings you changed.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: 'Optional: output of docker logs jolt, such as a power cycle and its outcome.'
+      render: text

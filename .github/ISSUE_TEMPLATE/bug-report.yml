@@ -1,0 +1,53 @@
+name: Bug report
+description: jolt does something wrong, or fails.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Logs help most. Remove anything private (addresses, device ids, local keys, push URLs) before posting.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What jolt did, or failed to do, and when.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+    validations:
+      required: true
+  - type: input
+    id: tool-version
+    attributes:
+      label: jolt version
+      description: The image tag you run, e.g. 0.1 or 0.1.0.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: textarea
+    id: setup
+    attributes:
+      label: Setup
+      description: The device being watched, the plug (brand, model, protocol version), and where jolt runs (host, network mode).
+    validations:
+      required: true
+  - type: dropdown
+    id: dry-run
+    attributes:
+      label: Was dry_run on?
+      options:
+        - "Yes, no plug was switched"
+        - "No, jolt was switching the plug"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: 'Output of docker logs jolt around the problem.'
+      render: text
+    validations:
+      required: true

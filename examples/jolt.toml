@@ -1,0 +1,49 @@
+# jolt's configuration: each device to watch and the plug that powers it. Mount it at
+# /config/jolt.toml. Credentials are never written here: each *_file names a file that holds one,
+# mounted read-only (here under /run/secrets).
+
+# Where each power cycle is announced: a file of Apprise URLs, one per line, such as
+# ntfy://ntfy.sh/your-topic or tgram://bot-token/chat-id. Without it, cycles are only logged.
+notify_urls_file = "/run/secrets/notify_urls"
+
+# Only log the cycles jolt would make, without switching any plug. Start with this, then set it to
+# false (or remove it) once the log looks right. A device can override it.
+dry_run = true
+
+# Timings for every device, in seconds. These are the defaults; leave out any you don't change.
+[defaults]
+check_seconds = 5          # how often each device is pinged
+down_after_seconds = 90    # how long a device must stay silent before its plug is cycled
+off_seconds = 10           # how long the plug stays off
+boot_seconds = 90          # how long the device may take to answer again
+# retry_seconds = [120, 300, 900, 1800, 3600]   # waits after a cycle that did not help
+
+# A device that hangs now and then, such as a solar inverter's gateway.
+[[devices]]
+name = "Solar gateway"
+host = "192.168.1.50"
+# Optional: a push monitor (Uptime Kuma, healthchecks.io) called every minute while this device is
+# watched and its plug answers.
+heartbeat_url_file = "/run/secrets/solar_gateway_heartbeat_url"
+
+[devices.plug]
+kind = "tuya"
+device_id = "bf0123456789abcdefghij"
+address = "192.168.1.51"
+local_key_file = "/run/secrets/solar_gateway_plug_key"
+version = 3.5
+
+# Another device, with timings of its own.
+[[devices]]
+name = "Modem"
+host = "192.168.1.1"
+
+[devices.plug]
+kind = "tuya"
+device_id = "bf9876543210zyxwvutsrq"
+address = "192.168.1.52"
+local_key_file = "/run/secrets/modem_plug_key"
+
+[devices.timings]
+# A modem takes a while to sync after power returns.
+boot_seconds = 300
