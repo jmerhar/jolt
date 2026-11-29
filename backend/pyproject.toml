@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jolt"
-version = "0.1.0.dev0"
+version = "0.1.0"
 description = "Power-cycles a device through a smart plug when it stops answering ping"
 requires-python = ">=3.14"
 license = "GPL-3.0-or-later"
