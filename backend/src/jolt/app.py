@@ -20,7 +20,7 @@ import httpx2
 from jigkit.heartbeat import Heartbeat
 from jigkit.notify import AppriseSender, Sender
 
-from jolt.config import Config, DeviceConfig, plug_params, read_secret
+from jolt.config import Config, DeviceConfig, Timings, plug_params, read_secret
 from jolt.ping import PingError, answers
 from jolt.plugs import ADAPTERS, Plug
 from jolt.watchdog import CycleLock, ProbeError, Watchdog
@@ -156,6 +156,39 @@ def build(
             )
         )
     return App(watchdogs, heartbeats, alive_file)
+
+
+def _value(value: object) -> str:
+    """A setting as the log shows it: numbers without a needless ``.0``, lists by their items."""
+    if isinstance(value, list):
+        return "[" + ", ".join(_value(item) for item in value) + "]"
+    if isinstance(value, float):
+        return f"{value:g}"
+    return str(value)
+
+
+def describe(config: Config, device: DeviceConfig) -> str:
+    """One line saying what jolt does for a device: the address it pings, the plug it switches
+    (every setting but the files holding secrets) and the timings that differ from jolt's
+    defaults, so the log shows which plug each device was given."""
+    kind = device.plug["kind"]
+    params = ADAPTERS[kind].params.model_validate(plug_params(device)).model_dump()
+    plug = " ".join(
+        f"{key}={_value(value)}" for key, value in params.items() if not key.endswith("_file")
+    )
+    timings = config.timings(device)
+    own = [
+        f"{key}={_value(value)}"
+        for key, value in timings.model_dump().items()
+        if value != getattr(Timings(), key)
+    ]
+    after = f"after {_value(timings.down_after_seconds)} s without an answer"
+    if config.dry_run_for(device):
+        action = f"dry run: would power-cycle it through its {kind} plug ({plug}) {after}"
+    else:
+        action = f"power-cycles it through its {kind} plug ({plug}) {after}"
+    line = f"watching {device.name} at {device.host}; {action}"
+    return line + (f"; timings: {', '.join(own)}" if own else "")
 
 
 def lock_name(device: str) -> str:

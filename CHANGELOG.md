@@ -3,6 +3,13 @@
 Notable changes to jolt. The format follows [Keep a Changelog](https://keepachangelog.com/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Added
+
+- At start, each device's line in the log names the address it pings, the plug it switches (every
+  setting but the files holding secrets) and the timings that differ from the defaults.
+
 ## 0.1.0 — 2026-11-29
 
 ### Added

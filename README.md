@@ -150,8 +150,14 @@ Then watch the log for a while:
 docker compose logs -f jolt
 ```
 
-It starts with `watching Modem, dry run: logs cycles, never switches the plug`. In a dry run, a
-device that stays silent long enough gives `Modem stopped answering 1 min 30 s ago; dry run, so
+It starts with one line per device, saying which address it pings, which plug it switches and
+any timings of its own; check that each device got the plug you meant:
+
+```
+watching Modem at 192.168.100.1; dry run: would power-cycle it through its tuya plug (device_id=bf9876543210zyxwvutsrq address=192.168.1.52 version=3.5) after 90 s without an answer
+```
+
+In a dry run, a device that stays silent long enough gives `Modem stopped answering 1 min 30 s ago; dry run, so
 not power-cycling it`. After about a minute `docker ps` shows the container as healthy.
 
 `cycle` runs inside the running container (`exec`, not `run`), so the watch on that device waits

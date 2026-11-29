@@ -77,18 +77,8 @@ async def _run(config_path: Path) -> int:
     async with httpx2.AsyncClient() as client:
         here = alive_file()
         application = app.build(config, client, alive_file=here, lock_dir=here.parent)
-        for dog in application.watchdogs:
-            mode = (
-                "dry run: logs cycles, never switches the plug"
-                if dog.dry_run
-                else "power-cycles when silent"
-            )
-            logger.info(
-                "watching %s, %s after %s",
-                dog.name,
-                mode,
-                f"{dog.timings.down_after_seconds:g} s without an answer",
-            )
+        for device in config.devices:
+            logger.info("%s", app.describe(config, device))
         await application.run()
     return 0
 

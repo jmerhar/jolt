@@ -74,8 +74,8 @@ def test_run_is_the_default_and_logs_each_watch(stub, caplog):
     path, built = stub
     assert cli.main(["--config", str(path)]) == 0
     assert built.ran
-    assert "watching Router, power-cycles when silent after 90 s without an answer" in caplog.text
-    assert "watching Modem, dry run: logs cycles, never switches the plug" in caplog.text
+    assert "watching Router at 192.0.2.10; power-cycles it" in caplog.text
+    assert "watching Modem at 192.0.2.11; dry run: would power-cycle it" in caplog.text
 
 
 def test_a_configuration_error_is_reported(tmp_path, capsys):

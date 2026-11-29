@@ -218,3 +218,20 @@ async def test_run_runs_every_watch_heartbeat_and_the_alive_file_together():
     with pytest.raises(ExceptionGroup):
         await built.run()
     assert sorted(started) == ["beat", "watch"]
+
+
+def test_each_device_is_described_with_the_plug_it_switches(config):
+    router, modem = config.devices
+    assert app.describe(config, router) == (
+        "watching Router at 192.0.2.10; power-cycles it through its tuya plug "
+        "(device_id=a address=192.0.2.20 version=3.3) after 90 s without an answer"
+    )
+    # Its own timings and the file's are listed; secrets' files never are.
+    config.defaults.retry_seconds = [60.0, 120.5]
+    line = app.describe(config, modem)
+    assert line == (
+        "watching Modem at 192.0.2.11; dry run: would power-cycle it through its tuya plug "
+        "(device_id=b address=192.0.2.21 version=3.3) after 90 s without an answer; "
+        "timings: ping_timeout_seconds=4, retry_seconds=[60, 120.5]"
+    )
+    assert "key" not in line
