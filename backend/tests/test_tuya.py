@@ -22,6 +22,9 @@ class FakeDevice:
     def set_socketRetryLimit(self, attempts):
         self.settings["retries"] = attempts
 
+    def set_socketRetryDelay(self, seconds):
+        self.settings["delay"] = seconds
+
     def status(self):
         return self.answers["status"]
 
@@ -49,7 +52,11 @@ async def test_reads_and_switches_data_point_1(monkeypatch, tmp_path):
     assert device.args == ("dev", "192.0.2.20", "0123456789abcdef") and device.kwargs == {
         "version": 3.5
     }
-    assert device.settings == {"timeout": tuya.SOCKET_TIMEOUT, "retries": tuya.SOCKET_RETRIES}
+    assert device.settings == {
+        "timeout": tuya.SOCKET_TIMEOUT,
+        "retries": tuya.SOCKET_RETRIES,
+        "delay": tuya.SOCKET_RETRY_DELAY,
+    }
     assert await plug.state() is True and await plug.switch(True) and await plug.switch(False)
     device.answers["status"] = {"dps": {"1": False}}
     assert await plug.state() is False

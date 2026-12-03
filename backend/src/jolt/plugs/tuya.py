@@ -20,9 +20,12 @@ logger = logging.getLogger(__name__)
 
 #: The length of every Tuya local key.
 LOCAL_KEY_LENGTH = 16
-#: Seconds tinytuya waits for the plug, and attempts it makes.
+#: Seconds tinytuya waits for the plug, the attempts it makes, and the pause between them. With
+#: these, a call to a plug that does not answer returns within about 10 s, so a stop waits no
+#: longer than that for one still running in its worker thread.
 SOCKET_TIMEOUT = 5
 SOCKET_RETRIES = 2
+SOCKET_RETRY_DELAY = 0.5
 
 
 class TuyaParams(BaseModel):
@@ -75,4 +78,5 @@ def build(params: TuyaParams) -> TuyaPlug:
     device = tinytuya.OutletDevice(params.device_id, params.address, key, version=params.version)
     device.set_socketTimeout(SOCKET_TIMEOUT)
     device.set_socketRetryLimit(SOCKET_RETRIES)
+    device.set_socketRetryDelay(SOCKET_RETRY_DELAY)
     return TuyaPlug(device)

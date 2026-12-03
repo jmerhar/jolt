@@ -3,6 +3,13 @@
 Notable changes to jolt. The format follows [Keep a Changelog](https://keepachangelog.com/), and
 versions follow [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- A call to a Tuya plug that does not answer gives up after about 10 s instead of 15 s, so a stop
+  waits less for one still running.
+
 ## 0.1.1 — 2026-11-30
 
 ### Added
