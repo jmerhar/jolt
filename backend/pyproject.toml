@@ -13,7 +13,7 @@ dependencies = [
     "httpx2>=2.16.2",
     "pydantic>=2.14.4",
     # The Tuya adapter's local protocol. Pinned: a release can change how it talks to plugs.
-    "tinytuya==1.21.1",
+    "tinytuya==1.21.2",
 ]
 
 [project.optional-dependencies]
